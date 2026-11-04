@@ -76,6 +76,12 @@ services:
 
   alert-receiver:
     build: ./bridge
+    environment:
+      # all three come from .env, which is not committed. If any is empty the
+      # bridge only logs alerts and doesn't call ServiceNow.
+      SERVICENOW_INSTANCE: ${SERVICENOW_INSTANCE:-}
+      SERVICENOW_USER: ${SERVICENOW_USER:-}
+      SERVICENOW_PASSWORD: ${SERVICENOW_PASSWORD:-}
 
   loki:
     image: grafana/loki:3.5.0

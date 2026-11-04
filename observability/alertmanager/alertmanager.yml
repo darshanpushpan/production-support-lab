@@ -8,7 +8,7 @@ route:
 receivers:
   - name: alert-receiver
     webhook_configs:
-      # for now this just logs alerts; later it becomes the ServiceNow bridge
+      # the bridge logs every alert and opens a ServiceNow incident for firing ones
       - url: http://alert-receiver:5001/alerts
         send_resolved: true
 

@@ -1,16 +1,134 @@
-"""Receives Alertmanager webhooks and logs them, one line per alert.
+"""Receives Alertmanager webhooks and opens a ServiceNow incident for each firing alert.
 
-This is the starting point for the ServiceNow bridge. For now it only proves
-alerts are leaving Prometheus and arriving somewhere.
+If the SERVICENOW_* settings are missing, it only logs the alerts, so the stack
+still starts on a machine with no ServiceNow instance.
 """
+import base64
+import hashlib
 import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 MAX_BODY = 1_000_000  # don't read arbitrarily large requests
+SHORT_DESCRIPTION_MAX = 160  # ServiceNow's limit for incident.short_description
+REQUEST_TIMEOUT = 5  # seconds per ServiceNow call
+
+# ServiceNow uses 1 = high, 2 = medium, 3 = low for both urgency and impact.
+# Priority is worked out by ServiceNow from those two, so we don't set it.
+SEVERITY_TO_LEVEL = {"critical": 1, "warning": 2}
+DEFAULT_LEVEL = 3
+
+
+def config_from_env():
+    """Read the ServiceNow settings from the environment, or None if any is missing."""
+    instance = os.environ.get("SERVICENOW_INSTANCE", "").strip()
+    user = os.environ.get("SERVICENOW_USER", "").strip()
+    password = os.environ.get("SERVICENOW_PASSWORD", "")
+    if not (instance and user and password):
+        return None
+    return {
+        "base_url": f"https://{instance}.service-now.com",
+        "user": user,
+        "password": password,
+    }
+
+
+def correlation_id(alert):
+    """A stable id for one alert, so the same alert never opens two incidents.
+
+    Alertmanager gives every alert a fingerprint made from its labels. If it is
+    ever missing, build one from the labels the same way.
+    """
+    fingerprint = alert.get("fingerprint")
+    if fingerprint:
+        return f"alertmanager-{fingerprint}"
+    labels = json.dumps(alert.get("labels", {}), sort_keys=True)
+    return "alertmanager-" + hashlib.sha1(labels.encode()).hexdigest()[:16]
+
+
+def build_incident(alert):
+    """Turn one Alertmanager alert into the fields for a ServiceNow incident."""
+    labels = alert.get("labels", {})
+    annotations = alert.get("annotations", {})
+    alertname = labels.get("alertname", "UnknownAlert")
+    severity = labels.get("severity", "unknown")
+    level = SEVERITY_TO_LEVEL.get(severity, DEFAULT_LEVEL)
+
+    short = f"{alertname}: {annotations.get('summary', 'no summary')}"
+    lines = [
+        f"Alert: {alertname} ({severity})",
+        f"Summary: {annotations.get('summary', '')}",
+        f"Started: {alert.get('startsAt', '')}",
+    ]
+    if annotations.get("runbook"):
+        lines.append(f"Runbook: {annotations['runbook']}")
+    other_labels = {k: v for k, v in labels.items() if k not in ("alertname", "severity")}
+    if other_labels:
+        lines.append("Labels: " + ", ".join(f"{k}={v}" for k, v in sorted(other_labels.items())))
+    lines.append("Opened automatically by the Production Support Lab alert bridge.")
+
+    return {
+        "short_description": short[:SHORT_DESCRIPTION_MAX],
+        "description": "\n".join(lines),
+        "urgency": str(level),
+        "impact": str(level),
+        "correlation_id": correlation_id(alert),
+    }
+
+
+def servicenow_request(config, method, path, body=None):
+    """Call the ServiceNow table API and return the parsed JSON, or raise."""
+    token = base64.b64encode(f"{config['user']}:{config['password']}".encode()).decode()
+    request = urllib.request.Request(
+        config["base_url"] + path,
+        method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={
+            "Authorization": f"Basic {token}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        return json.loads(response.read())
+
+
+def find_open_incident(config, correlation):
+    """Return the open incident already linked to this alert, or None."""
+    query = urllib.parse.urlencode(
+        {
+            "sysparm_query": f"correlation_id={correlation}^active=true",
+            "sysparm_fields": "number,sys_id",
+            "sysparm_limit": "1",
+        }
+    )
+    found = servicenow_request(config, "GET", f"/api/now/table/incident?{query}")
+    results = found.get("result", [])
+    return results[0] if results else None
+
+
+def open_incident(config, alert):
+    """Create an incident for this alert unless one is already open.
+
+    Returns (outcome, incident_number) where outcome is "created" or "exists".
+    Looking up the correlation id first means a retry or a repeat notification
+    from Alertmanager can't create a second ticket for the same alert.
+    """
+    incident = build_incident(alert)
+    existing = find_open_incident(config, incident["correlation_id"])
+    if existing:
+        return "exists", existing.get("number", "?")
+    created = servicenow_request(config, "POST", "/api/now/table/incident", incident)
+    return "created", created.get("result", {}).get("number", "?")
 
 
 class AlertHandler(BaseHTTPRequestHandler):
+    servicenow = None  # set at startup from the environment
+
     def do_POST(self):
         if self.path != "/alerts":
             self.send_error(404)
@@ -26,15 +144,34 @@ class AlertHandler(BaseHTTPRequestHandler):
             return
 
         now = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        failed = False
         for alert in payload.get("alerts", []):
             labels = alert.get("labels", {})
+            status = alert.get("status", "?")
             print(
-                f"{now} {alert.get('status', '?').upper():8} "
+                f"{now} {status.upper():8} "
                 f"{labels.get('alertname', '?'):16} {labels.get('severity', '?'):8} "
                 f"{alert.get('annotations', {}).get('summary', '')}",
                 flush=True,
             )
-        self.send_response(200)
+            if status != "firing" or self.servicenow is None:
+                continue
+            try:
+                outcome, number = open_incident(self.servicenow, alert)
+                print(f"{'':9} servicenow {outcome} {number}", flush=True)
+            except urllib.error.HTTPError as err:
+                failed = True
+                print(f"{'':9} servicenow failed: HTTP {err.code}", flush=True)
+            except (urllib.error.URLError, OSError, ValueError) as err:
+                failed = True
+                # the reason names the real problem (name not found, certificate, timeout)
+                reason = getattr(err, "reason", err)
+                print(f"{'':9} servicenow failed: {type(err).__name__} {reason}", flush=True)
+
+        # A 5xx makes Alertmanager send the same notification again later.
+        # That is what we want if ServiceNow was down, because the lookup above
+        # keeps the retry from creating duplicates.
+        self.send_response(502 if failed else 200)
         self.end_headers()
 
     def log_message(self, *args):
@@ -42,5 +179,7 @@ class AlertHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("alert receiver listening on :5001", flush=True)
+    AlertHandler.servicenow = config_from_env()
+    mode = "opening ServiceNow incidents" if AlertHandler.servicenow else "logging only, no ServiceNow settings"
+    print(f"alert receiver listening on :5001, {mode}", flush=True)
     HTTPServer(("0.0.0.0", 5001), AlertHandler).serve_forever()

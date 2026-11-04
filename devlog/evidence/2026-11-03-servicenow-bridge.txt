@@ -1,0 +1,9 @@
+﻿Bridge log, WorkerDown run on 2026-11-03 (times are UTC)
+alert receiver listening on :5001, opening ServiceNow incidents
+00:12:24 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow created INC0010001
+00:13:24 RESOLVED WorkerDown       critical Worker is down, orders are not being processed
+
+pytest
+....................                                                     [100%]
+20 passed in 8.45s
