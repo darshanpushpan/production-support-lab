@@ -2,9 +2,13 @@
 
 If the SERVICENOW_* settings are missing, it only logs the alerts, so the stack
 still starts on a machine with no ServiceNow instance.
+
+If ALERT_WEBHOOK_TOKEN_FILE is set, every request must carry that token as a
+bearer token, otherwise anything that can reach port 5001 could open tickets.
 """
 import base64
 import hashlib
+import hmac
 import json
 import os
 import urllib.error
@@ -35,6 +39,22 @@ def config_from_env():
         "user": user,
         "password": password,
     }
+
+
+def webhook_token_from_env():
+    """Read the shared webhook token from the file named in the environment.
+
+    Returns None when no file is configured (no check). If a file is configured
+    but missing or empty, stop instead of quietly accepting everything.
+    """
+    path = os.environ.get("ALERT_WEBHOOK_TOKEN_FILE", "").strip()
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as handle:
+        token = handle.read().strip()
+    if not token:
+        raise SystemExit(f"{path} is empty, refusing to start without a webhook token")
+    return token
 
 
 def correlation_id(alert):
@@ -97,6 +117,16 @@ def servicenow_request(config, method, path, body=None):
         return json.loads(response.read())
 
 
+def error_reason(err):
+    """The short reason ServiceNow gave for an HTTP error, or an empty string."""
+    try:
+        error = json.loads(err.read()).get("error", {})
+        reason = ": ".join(part for part in (error.get("message"), error.get("detail")) if part)
+        return reason[:200]
+    except (ValueError, AttributeError, OSError):
+        return ""
+
+
 def find_open_incident(config, correlation):
     """Return the open incident already linked to this alert, or None."""
     query = urllib.parse.urlencode(
@@ -128,10 +158,27 @@ def open_incident(config, alert):
 
 class AlertHandler(BaseHTTPRequestHandler):
     servicenow = None  # set at startup from the environment
+    webhook_token = None  # set at startup, None means no check
+
+    def authorized(self):
+        if self.webhook_token is None:
+            return True
+        given = self.headers.get("Authorization", "")
+        # constant time compare, so the response time doesn't leak how much matched
+        return hmac.compare_digest(given.encode(), f"Bearer {self.webhook_token}".encode())
 
     def do_POST(self):
         if self.path != "/alerts":
             self.send_error(404)
+            return
+        if not self.authorized():
+            print("rejected a request with a missing or wrong webhook token", flush=True)
+            # Read the body first. Replying with data still unread makes the
+            # connection reset, and the sender sees an error instead of the 401.
+            length = int(self.headers.get("Content-Length", 0))
+            if 0 < length <= MAX_BODY:
+                self.rfile.read(length)
+            self.send_error(401)
             return
         length = int(self.headers.get("Content-Length", 0))
         if length <= 0 or length > MAX_BODY:
@@ -161,7 +208,7 @@ class AlertHandler(BaseHTTPRequestHandler):
                 print(f"{'':9} servicenow {outcome} {number}", flush=True)
             except urllib.error.HTTPError as err:
                 failed = True
-                print(f"{'':9} servicenow failed: HTTP {err.code}", flush=True)
+                print(f"{'':9} servicenow failed: HTTP {err.code} {error_reason(err)}".rstrip(), flush=True)
             except (urllib.error.URLError, OSError, ValueError) as err:
                 failed = True
                 # the reason names the real problem (name not found, certificate, timeout)
@@ -180,6 +227,8 @@ class AlertHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     AlertHandler.servicenow = config_from_env()
+    AlertHandler.webhook_token = webhook_token_from_env()
     mode = "opening ServiceNow incidents" if AlertHandler.servicenow else "logging only, no ServiceNow settings"
-    print(f"alert receiver listening on :5001, {mode}", flush=True)
+    auth = "webhook token required" if AlertHandler.webhook_token else "no webhook token, anyone on the network can post"
+    print(f"alert receiver listening on :5001, {mode}, {auth}", flush=True)
     HTTPServer(("0.0.0.0", 5001), AlertHandler).serve_forever()

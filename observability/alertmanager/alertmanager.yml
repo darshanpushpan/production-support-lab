@@ -11,6 +11,11 @@ receivers:
       # the bridge logs every alert and opens a ServiceNow incident for firing ones
       - url: http://alert-receiver:5001/alerts
         send_resolved: true
+        # the bridge rejects anything without this token, and the token stays out of git
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/secrets/webhook_token
 
 # One problem, one page. The first time alerting ran, OrdersLost (critical) and
 # OrdersBacklog (warning) both fired for the same stuck orders. If something

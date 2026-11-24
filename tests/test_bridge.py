@@ -94,8 +94,9 @@ def start_bridge():
     """Start the real alert receiver on a free port, with or without ServiceNow settings."""
     started = []
 
-    def start(config):
+    def start(config, token=None):
         receiver.AlertHandler.servicenow = config
+        receiver.AlertHandler.webhook_token = token
         server = serve(receiver.AlertHandler)
         started.append(server)
         return f"http://127.0.0.1:{server.server_port}/alerts"
@@ -104,14 +105,18 @@ def start_bridge():
     for server in started:
         server.shutdown()
     receiver.AlertHandler.servicenow = None
+    receiver.AlertHandler.webhook_token = None
 
 
-def send(url, alerts):
+def send(url, alerts, authorization=None):
     """Post an Alertmanager style payload and return the HTTP status code."""
+    headers = {"Content-Type": "application/json"}
+    if authorization:
+        headers["Authorization"] = authorization
     request = urllib.request.Request(
         url,
         data=json.dumps({"alerts": alerts}).encode(),
-        headers={"Content-Type": "application/json"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
@@ -208,6 +213,15 @@ def test_servicenow_down_returns_502_and_the_retry_makes_one_incident(servicenow
     assert len(servicenow["incidents"]) == 1
 
 
+def test_servicenow_error_reason_is_logged(servicenow, start_bridge, capsys):
+    url = start_bridge(servicenow["config"])
+    servicenow["down"] = True
+    assert send(url, [make_alert()]) == 502
+    out = capsys.readouterr().out
+    assert "servicenow failed: HTTP 500 down" in out  # the fake's error message, not just the code
+    assert "secret" not in out
+
+
 def test_servicenow_unreachable_returns_502(start_bridge, capsys):
     # grab a free port and close it again, so nothing is listening there
     probe = socket.socket()
@@ -225,3 +239,51 @@ def test_servicenow_unreachable_returns_502(start_bridge, capsys):
 def test_without_settings_alerts_are_only_logged(start_bridge):
     url = start_bridge(None)
     assert send(url, [make_alert()]) == 200
+
+
+@pytest.mark.parametrize(
+    "authorization",
+    [None, "Bearer wrong", "Bearer s3cre", "Bearer s3cret2", "s3cret", "Basic s3cret"],
+)
+def test_request_without_the_right_token_is_rejected(servicenow, start_bridge, authorization, capsys):
+    url = start_bridge(servicenow["config"], token="s3cret")
+    assert send(url, [make_alert()], authorization) == 401
+    assert servicenow["calls"] == []  # nothing reached ServiceNow
+    assert "s3cret" not in capsys.readouterr().out  # the token never reaches the logs
+
+
+def test_request_with_the_right_token_opens_the_incident(servicenow, start_bridge):
+    url = start_bridge(servicenow["config"], token="s3cret")
+    assert send(url, [make_alert()], "Bearer s3cret") == 200
+    assert len(servicenow["incidents"]) == 1
+
+
+def test_no_token_configured_means_no_check(servicenow, start_bridge):
+    url = start_bridge(servicenow["config"], token=None)
+    assert send(url, [make_alert()]) == 200
+
+
+def test_token_is_read_from_the_file_without_the_trailing_newline(tmp_path, monkeypatch):
+    token_file = tmp_path / "webhook_token"
+    token_file.write_text("s3cret\n")
+    monkeypatch.setenv("ALERT_WEBHOOK_TOKEN_FILE", str(token_file))
+    assert receiver.webhook_token_from_env() == "s3cret"
+
+
+def test_no_token_file_configured_means_none(monkeypatch):
+    monkeypatch.delenv("ALERT_WEBHOOK_TOKEN_FILE", raising=False)
+    assert receiver.webhook_token_from_env() is None
+
+
+def test_empty_token_file_refuses_to_start(tmp_path, monkeypatch):
+    token_file = tmp_path / "webhook_token"
+    token_file.write_text("\n")
+    monkeypatch.setenv("ALERT_WEBHOOK_TOKEN_FILE", str(token_file))
+    with pytest.raises(SystemExit):
+        receiver.webhook_token_from_env()
+
+
+def test_missing_token_file_refuses_to_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALERT_WEBHOOK_TOKEN_FILE", str(tmp_path / "nope"))
+    with pytest.raises(FileNotFoundError):
+        receiver.webhook_token_from_env()
