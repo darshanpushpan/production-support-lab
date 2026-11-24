@@ -1,0 +1,38 @@
+ServiceNow instance down for scheduled maintenance, WorkerDown fired anyway (times UTC)
+Stack started 15:11, worker stopped 15:11:51 UTC (10:11:51 local). Instance answered HTTP 500 the whole time.
+
+Bridge log, start of the outage:
+15:13:09 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:10 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:10 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:11 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:12 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:15 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:18 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:24 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:30 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:40 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:13:58 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+15:14:09 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+          servicenow failed: HTTP 500
+
+Alertmanager, same period:
+time=2026-11-17T15:13:09.583Z level=WARN source=notify.go:866 msg="Notify attempt failed, will retry later" component=dispatcher receiver=alert-receiver integration=webhook[0] aggrGroup="{}:{alertname=\"WorkerDown\"}" attempts=1 err="unexpected status code 502"
+time=2026-11-17T15:14:09.483Z level=ERROR source=dispatch.go:360 msg="Notify for alerts failed" component=dispatcher num_alerts=1 err="alert-receiver/webhook[0]: notify retry canceled after 12 attempts: unexpected status code 502"
+time=2026-11-17T15:14:09.594Z level=WARN source=notify.go:866 msg="Notify attempt failed, will retry later" component=dispatcher receiver=alert-receiver integration=webhook[0] aggrGroup="{}:{alertname=\"WorkerDown\"}" attempts=1 err="unexpected status code 502"
+time=2026-11-17T15:15:09.476Z level=ERROR source=dispatch.go:360 msg="Notify for alerts failed" component=dispatcher num_alerts=1 err="alert-receiver/webhook[0]: notify retry canceled after 12 attempts: unexpected status code 502"
+time=2026-11-17T15:15:09.582Z level=WARN source=notify.go:866 msg="Notify attempt failed, will retry later" component=dispatcher receiver=alert-receiver integration=webhook[0] aggrGroup="{}:{alertname=\"WorkerDown\"}" attempts=1 err="unexpected status code 502"
+time=2026-11-17T15:16:09.472Z level=ERROR source=dispatch.go:360 msg="Notify for alerts failed" component=dispatcher num_alerts=1 err="alert-receiver/webhook[0]: notify retry canceled after 12 attempts: unexpected status code 502"
+
+Counted from the bridge log up to 15:25:30: 168 failed attempts (140 WorkerDown, 28 OrdersLost), all HTTP 500, 0 incidents created.
