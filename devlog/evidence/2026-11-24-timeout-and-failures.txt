@@ -1,0 +1,36 @@
+Alert bridge log, saved 2026-11-25 with: docker compose logs --no-log-prefix -t alert-receiver
+All times are UTC. Lines are copied from the log. Summaries are counted from the same log.
+
+== First run on the new instance ==
+2026-11-24T07:40:30.804982097Z alert receiver listening on :5001, opening ServiceNow incidents, webhook token required
+2026-11-24T07:40:35.388382677Z 07:40:35 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+2026-11-24T07:40:40.643452856Z           servicenow failed: TimeoutError The read operation timed out
+2026-11-24T07:40:40.643888064Z 07:40:40 FIRING   OrdersLost       critical An order has been pending for 6d 16h 19m 32s (SLO 4 limit is 10 min)
+2026-11-24T07:40:41.650768941Z           servicenow created INC0010002
+2026-11-24T07:40:52.672460878Z 07:40:52 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+2026-11-24T07:40:52.800537457Z           servicenow exists INC0010001
+
+== Totals from that start until the stack stopped ==
+servicenow created: 1
+servicenow exists: 18
+servicenow failed: 3201
+
+== Failures by type (count, message) ==
+   2950 servicenow failed: JSONDecodeError Expecting value: line 1 column 1 (char 0)
+    188 servicenow failed: URLError timed out
+     46 servicenow failed: URLError _ssl.c:994: The handshake operation timed out
+     15 servicenow failed: URLError [Errno -2] Name or service not known
+      1 servicenow failed: URLError [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1011)
+      1 servicenow failed: TimeoutError The read operation timed out
+
+== Start of the second run of failures ==
+2026-11-24T17:35:09.867037123Z 17:35:09 FIRING   WorkerDown       critical Worker is down, orders are not being processed
+2026-11-24T17:35:10.188988381Z           servicenow exists INC0010001
+2026-11-24T18:35:30.174570174Z 18:35:30 FIRING   OrdersLost       critical An order has been pending for 7d 3h 14m 40s (SLO 4 limit is 10 min)
+2026-11-24T18:35:30.326975366Z           servicenow failed: JSONDecodeError Expecting value: line 1 column 1 (char 0)
+2026-11-24T18:35:30.837234825Z 18:35:30 FIRING   OrdersLost       critical An order has been pending for 7d 3h 14m 40s (SLO 4 limit is 10 min)
+2026-11-24T18:35:30.918047897Z           servicenow failed: JSONDecodeError Expecting value: line 1 column 1 (char 0)
+
+== Last failure, then the first answer after it ==
+2026-11-25T00:56:39.045208853Z           servicenow failed: URLError [Errno -2] Name or service not known
+2026-11-25T03:38:19.978141096Z           servicenow exists INC0010001

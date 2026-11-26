@@ -1,0 +1,29 @@
+ServiceNow roles on the alert.bridge user, developer instance
+
+Role counts, read from the user's Roles tab in the instance:
+  before: assigned directly: itil, snc_basic_auth_api_access
+          total roles on the user: 47
+  after:  assigned directly: sn_incident_write, snc_basic_auth_api_access
+          total roles on the user: 28 (includes sn_incident_read, inherited)
+The user is also in one group, Conditional Script Writer, which was not changed.
+
+First attempt after the swap, run by hand from PowerShell with the password typed
+into a dialog:
+  READ FAILED: HTTP 401
+  CREATE FAILED: HTTP 401
+The same roles then worked with the password the bridge already uses, so a bad
+paste in the dialog is the likely cause. That was not proven.
+
+Test 2, bridge settings, plain read then create (2026-11-26):
+  user: alert.bridge
+  READ: 2 found (need 2): INC0010001, INC0010002
+  CREATE: INC0010003
+
+Test 3, the bridge's own open_incident() called twice on a fake alert (2026-11-26):
+  first call:  created INC0010004
+  second call: exists INC0010004
+  stored: {'number': 'INC0010004', 'short_description': 'RoleTest: Role test, safe to close', 'urgency': '1', 'impact': '1', 'correlation_id': 'alertmanager-roletest20261126', 'priority': '1'}
+
+Tests 2 and 3 ran in a one off container: docker compose run --rm --no-deps alert-receiver
+
+Not tested: what the other inherited roles allow, and whether 28 can go lower.
