@@ -1,23 +1,65 @@
 # Production Support Lab
 
-A small multi-service app that I run, monitor, break on purpose, and support like a production system.
+A small app made of several services that I run, monitor, break on purpose, and support like a production system.
 
-Status: planning (started Oct 2026). This README describes the plan, not finished work. Sections get updated as pieces are actually built.
+## Status (Nov 26, 2026)
+
+The path from a running app to a ServiceNow ticket works. Fault injection, postmortems and CI are not built yet.
+
+| Piece | State |
+|---|---|
+| FastAPI orders API, background worker, Postgres and a load generator in Docker Compose | Working |
+| [4 SLOs](docs/slos.md), Prometheus metrics and a Grafana dashboard | Working |
+| 6 alert rules in Prometheus, routed by Alertmanager | Working |
+| JSON logs in Loki (shipped by Alloy), with emails and card numbers masked | Working |
+| Python bridge that opens a ServiceNow incident for each firing alert, on a developer instance | Working |
+| Shared token between Alertmanager and the bridge | Working |
+| Tests for the bridge and the log masking | 33 passing, run by hand |
+| [Runbooks](docs/runbooks/) | 1 so far (worker down) |
+| Fault injection scripts | Not built. I've stopped the worker by hand |
+| Postmortems | Not written |
+| CI | Not built |
+
+## Known gaps
+
+* The database still stores card numbers and emails in plain text. Only the logs are masked.
+* A resolved alert doesn't close its incident. A person does that.
+* Nothing alerts me when the bridge can't reach ServiceNow. On Nov 24 it logged [3,201 failed calls](devlog/evidence/2026-11-24-timeout-and-failures.txt) and I only found out from the log.
+* When ServiceNow sends back something that isn't JSON, the bridge logs that it couldn't read it, but not what it got.
+* The bridge gives ServiceNow 5 seconds. Once a create timed out after the ticket had already been made. The lookup before every create stopped a second one.
+* The bridge's ServiceNow user still has [more roles than its two jobs seem to need](devlog/evidence/2026-11-26-role-test.txt). Swapping `itil` for `sn_incident_write` took it from 47 to 28.
+* Traffic between the containers is plain HTTP.
+
+## How it fits together
+
+* The load generator sends orders to the API. The API saves them in Postgres and the worker processes them.
+* Prometheus collects metrics and Grafana shows them. Alloy ships the app logs to Loki.
+* Prometheus checks the alert rules, Alertmanager sends alerts to the bridge, and the bridge calls ServiceNow. It looks for an open incident for that alert before it creates one.
+
+## Run it
+
+You need Docker with Compose, and Python for the token and the tests.
+
+1. Copy `.env.example` to `.env` and change the passwords.
+2. Create the webhook token with the command written in `.env.example`.
+3. Run `docker compose up -d --build`.
+4. Open Grafana at http://localhost:3000. Prometheus is on port 9090, Alertmanager on 9093 and the API on 8000.
+
+ServiceNow is optional. Leave the `SERVICENOW_*` settings empty and the bridge only logs alerts. To open real incidents, I use a separate user on a developer instance with `sn_incident_write` and `snc_basic_auth_api_access`.
+
+Tests: `python -m pytest` (needs `pytest`).
 
 ## Why
 
-My first project, [SupportOps Insight](https://github.com/darshanpushpan/SupportOps-Insight-dashboard), parsed simulated log files. This one generates real telemetry from a running system so I can practise the whole production support loop: detect, ticket, troubleshoot, resolve, write it up.
+My first project, [SupportOps Insight](https://github.com/darshanpushpan/SupportOps-Insight-dashboard), parsed simulated log files. This one produces real metrics and logs from a running system, so I can practise the whole support loop: detect, ticket, troubleshoot, resolve, write it up.
 
-## Plan
+## Next
 
-- App: FastAPI web/API service, background worker, Postgres, all in Docker Compose
-- Metrics: OpenTelemetry + Prometheus, dashboards in Grafana
-- Logs: Loki, with PII redaction
-- Alerting: Alertmanager → a small Python bridge → ServiceNow incident (Personal Developer Instance)
-- Fault injection: scripts that add DB latency, kill the worker, fill disk, ship a bad deploy
-- Runbooks and postmortems for every injected incident
-- CI: tests, rule validation, synthetic checks
+* Log what ServiceNow actually sends back when the bridge can't read it
+* First fault injection, with my prediction written down before I run it
+* A postmortem for it
+* CI for the tests and the alert rules
 
 ## Devlog
 
-Progress notes live in [`devlog/`](devlog/). Copy `devlog/TEMPLATE.md` for each entry.
+Progress notes are in [`devlog/`](devlog/), with log excerpts in [`devlog/evidence/`](devlog/evidence/).
