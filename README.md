@@ -2,7 +2,7 @@
 
 A small app made of several services that I run, monitor, break on purpose, and support like a production system.
 
-## Status (Nov 26, 2026)
+## Status (Nov 30, 2026)
 
 The path from a running app to a ServiceNow ticket works. Fault injection, postmortems and CI are not built yet.
 
@@ -14,7 +14,7 @@ The path from a running app to a ServiceNow ticket works. Fault injection, postm
 | JSON logs in Loki (shipped by Alloy), with emails and card numbers masked | Working |
 | Python bridge that opens a ServiceNow incident for each firing alert, on a developer instance | Working |
 | Shared token between Alertmanager and the bridge | Working |
-| Tests for the bridge and the log masking | 33 passing, run by hand |
+| Tests for the bridge and the log masking | 37 passing, run by hand |
 | [Runbooks](docs/runbooks/) | 1 so far (worker down) |
 | Fault injection scripts | Not built. I've stopped the worker by hand |
 | Postmortems | Not written |
@@ -25,7 +25,7 @@ The path from a running app to a ServiceNow ticket works. Fault injection, postm
 * The database still stores card numbers and emails in plain text. Only the logs are masked.
 * A resolved alert doesn't close its incident. A person does that.
 * Nothing alerts me when the bridge can't reach ServiceNow. On Nov 24 it logged [3,201 failed calls](devlog/evidence/2026-11-24-timeout-and-failures.txt) and I only found out from the log.
-* When ServiceNow sends back something that isn't JSON, the bridge logs that it couldn't read it, but not what it got.
+* I still don't know what ServiceNow sent back during those failures. The bridge now logs the status and type of an unreadable reply (only the title for a web page), but so far I've only tested that against fake replies.
 * The bridge gives ServiceNow 5 seconds. Once a create timed out after the ticket had already been made. The lookup before every create stopped a second one.
 * The bridge's ServiceNow user still has [more roles than its two jobs seem to need](devlog/evidence/2026-11-26-role-test.txt). Swapping `itil` for `sn_incident_write` took it from 47 to 28.
 * Traffic between the containers is plain HTTP.
@@ -55,7 +55,6 @@ My first project, [SupportOps Insight](https://github.com/darshanpushpan/Support
 
 ## Next
 
-* Log what ServiceNow actually sends back when the bridge can't read it
 * First fault injection, with my prediction written down before I run it
 * A postmortem for it
 * CI for the tests and the alert rules
