@@ -222,6 +222,63 @@ def test_servicenow_error_reason_is_logged(servicenow, start_bridge, capsys):
     assert "secret" not in out
 
 
+def reply_with(content_type, body):
+    """A stand in ServiceNow that answers every request with 200 and this body."""
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            calls.append(self.command)
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    return Handler, calls
+
+
+@pytest.mark.parametrize(
+    "content_type, body, expected",
+    [
+        (
+            "text/html;charset=UTF-8",
+            b"<html><head><title>\n  Instance Hibernating page </title></head>"
+            b"<body><script>var g_ck = 'session-token-123';</script></body></html>",
+            "HTTP 200 text/html, page title: 'Instance Hibernating page'",
+        ),
+        (
+            "text/html",
+            b"<html><body>session-token-123</body></html>",
+            "HTTP 200 text/html, a web page with no title, 43 bytes",
+        ),
+        ("application/json", b"", "HTTP 200 application/json, empty body"),
+        ("text/plain", b"upstream\n  not ready " + b"x" * 500, "starts with: 'upstream not ready xxx"),
+    ],
+)
+def test_reply_that_is_not_json_is_described_in_the_log(start_bridge, capsys, content_type, body, expected):
+    handler, calls = reply_with(content_type, body)
+    server = serve(handler)
+    config = {"base_url": f"http://127.0.0.1:{server.server_port}", "user": "svc", "password": "secret"}
+    url = start_bridge(config)
+    try:
+        assert send(url, [make_alert()]) == 502
+    finally:
+        server.shutdown()
+    out = capsys.readouterr().out
+    assert "servicenow failed: UnreadableReply" in out
+    assert expected in out
+    assert calls == ["GET"]  # the lookup failed, so nothing was created
+    assert "session-token-123" not in out  # nothing from inside a web page is logged
+    assert "x" * 100 not in out  # long replies are cut short
+    assert "secret" not in out
+
+
 def test_servicenow_unreachable_returns_502(start_bridge, capsys):
     # grab a free port and close it again, so nothing is listening there
     probe = socket.socket()

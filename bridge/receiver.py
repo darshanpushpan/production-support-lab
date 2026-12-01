@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 MAX_BODY = 1_000_000  # don't read arbitrarily large requests
 SHORT_DESCRIPTION_MAX = 160  # ServiceNow's limit for incident.short_description
 REQUEST_TIMEOUT = 5  # seconds per ServiceNow call
+REPLY_PREVIEW = 80  # characters of an unreadable reply to put in the log
 
 # ServiceNow uses 1 = high, 2 = medium, 3 = low for both urgency and impact.
 # Priority is worked out by ServiceNow from those two, so we don't set it.
@@ -114,7 +116,34 @@ def servicenow_request(config, method, path, body=None):
         },
     )
     with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-        return json.loads(response.read())
+        raw = response.read()
+        try:
+            return json.loads(raw)
+        except ValueError:
+            content_type = response.headers.get("Content-Type", "no content type")
+            raise UnreadableReply(describe_reply(response.status, content_type, raw)) from None
+
+
+class UnreadableReply(ValueError):
+    """ServiceNow answered with a success code, but the body wasn't JSON."""
+
+
+def describe_reply(status, content_type, raw):
+    """One short line saying what came back instead of JSON.
+
+    For a web page only the title is kept, because the rest of a page can carry
+    session tokens that don't belong in a log.
+    """
+    text = raw.decode("utf-8", errors="replace").strip()
+    start = f"HTTP {status} {content_type.split(';')[0].strip()}"
+    if not text:
+        return f"{start}, empty body"
+    if "html" in content_type.lower() or text.startswith("<"):
+        title = re.search(r"<title[^>]*>(.*?)</title>", text, re.IGNORECASE | re.DOTALL)
+        if title:
+            return f"{start}, page title: {' '.join(title.group(1).split())[:REPLY_PREVIEW]!r}"
+        return f"{start}, a web page with no title, {len(raw)} bytes"
+    return f"{start}, starts with: {' '.join(text.split())[:REPLY_PREVIEW]!r}"
 
 
 def error_reason(err):
