@@ -1,0 +1,71 @@
+First fault injection: stop the database for 5 minutes, orders still arriving
+All times are UTC (local time is 5 hours behind). Lines are copied from the logs, or from a script that read Prometheus and Docker every 15 seconds.
+
+== Start and end of the fault
+database stopped:  2026-12-02 23:56:21
+database started:  2026-12-03 00:01:23 (5 minutes later)
+
+== What the alert bridge logged (this is the full output after the fault started)
+2026-12-02T23:55:39.476053814Z 23:55:39 RESOLVED OrdersLost       critical An order has been pending for 15d 8h 9m 49s (SLO 4 limit is 10 min)
+2026-12-03T00:02:24.436137788Z 00:02:24 FIRING   OrdersErrorRate  warning  75.93% of order requests are failing
+2026-12-03T00:02:26.592124887Z           servicenow created INC0010005
+2026-12-03T00:02:39.390837250Z 00:02:39 FIRING   OrdersSlow       warning  Only 30.91% of orders finished under 500 ms
+2026-12-03T00:02:40.496658220Z           servicenow created INC0010006
+2026-12-03T00:06:39.363808658Z 00:06:39 RESOLVED OrdersSlow       warning  Only 93.5% of orders finished under 500 ms
+2026-12-03T00:07:24.358135672Z 00:07:24 RESOLVED OrdersErrorRate  warning  1.429% of order requests are failing
+
+== Latency of POST /orders during the fault (p95 seconds, every 30s from 23:55:30)
+[0.09, 0.09, 0.1, 4.62, 4.88, 4.88, 4.88, 4.88, 4.88, 4.88, 4.88, 4.88, 4.88, 4.66, 0.1, 0.09]
+
+== State every 15 seconds (T+m:ss is time since the database stopped)
+FAULT START (db stopped) at 2026-12-02T23:56:21+00:00 = 18:56:24 local
+23:56:25Z T+0:04  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=none  orders_pending=present  api=Up 5 minutes (healthy) | worker=Up 5 minutes | db=Exited (0) 2 seconds ago
+23:56:40Z T+0:19  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=none  orders_pending=missing  api=Up 5 minutes (healthy) | worker=Up 5 minutes | db=Exited (0) 17 seconds ago
+23:56:55Z T+0:34  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=none  orders_pending=missing  api=Up 5 minutes (healthy) | worker=Up 5 minutes | db=Exited (0) 32 seconds ago
+23:57:10Z T+0:49  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=3.0%  orders_pending=missing  api=Up 6 minutes (healthy) | worker=Up 6 minutes | db=Exited (0) 47 seconds ago
+23:57:25Z T+1:04  alerts=OrdersErrorRate:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=5.8%  orders_pending=missing  api=Up 6 minutes (healthy) | worker=Up 6 minutes | db=Exited (0) About a minute ago
+23:57:39Z T+1:18  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=8.7%  orders_pending=missing  api=Up 6 minutes (unhealthy) | worker=Up 6 minutes | db=Exited (0) About a minute ago
+23:57:54Z T+1:33  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=10.3%  orders_pending=missing  api=Up 6 minutes (unhealthy) | worker=Up 6 minutes | db=Exited (0) About a minute ago
+23:58:09Z T+1:48  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=14.8%  orders_pending=missing  api=Up 7 minutes (unhealthy) | worker=Up 7 minutes | db=Exited (0) About a minute ago
+23:58:24Z T+2:03  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=17.6%  orders_pending=missing  api=Up 7 minutes (unhealthy) | worker=Up 7 minutes | db=Exited (0) 2 minutes ago
+23:58:39Z T+2:18  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=21.7%  orders_pending=missing  api=Up 7 minutes (unhealthy) | worker=Up 7 minutes | db=Exited (0) 2 minutes ago
+23:58:53Z T+2:32  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=25.5%  orders_pending=missing  api=Up 7 minutes (unhealthy) | worker=Up 7 minutes | db=Exited (0) 2 minutes ago
+23:59:08Z T+2:47  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=27.6%  orders_pending=missing  api=Up 8 minutes (unhealthy) | worker=Up 8 minutes | db=Exited (0) 2 minutes ago
+23:59:23Z T+3:02  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=34.8%  orders_pending=missing  api=Up 8 minutes (unhealthy) | worker=Up 8 minutes | db=Exited (0) 3 minutes ago
+23:59:38Z T+3:17  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=42.3%  orders_pending=missing  api=Up 8 minutes (unhealthy) | worker=Up 8 minutes | db=Exited (0) 3 minutes ago
+23:59:53Z T+3:32  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=45.8%  orders_pending=missing  api=Up 8 minutes (unhealthy) | worker=Up 8 minutes | db=Exited (0) 3 minutes ago
+00:00:08Z T+3:47  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=53.7%  orders_pending=missing  api=Up 9 minutes (unhealthy) | worker=Up 9 minutes | db=Exited (0) 3 minutes ago
+00:00:23Z T+4:02  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=62.1%  orders_pending=missing  api=Up 9 minutes (unhealthy) | worker=Up 9 minutes | db=Exited (0) 4 minutes ago
+00:00:38Z T+4:17  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=76.3%  orders_pending=missing  api=Up 9 minutes (unhealthy) | worker=Up 9 minutes | db=Exited (0) 4 minutes ago
+00:00:53Z T+4:32  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=87.1%  orders_pending=missing  api=Up 9 minutes (unhealthy) | worker=Up 9 minutes | db=Exited (0) 4 minutes ago
+FAULT END (db started) at 00:01:23Z = T+5:00
+00:01:23Z T+5:02  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=100.0%  orders_pending=missing  containers={'api': 'Up 10 minutes (unhealthy)', 'worker': 'Up 10 minutes', 'db': 'Up 1 second (health: starting)'
+00:01:38Z T+5:17  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=95.8%  orders_pending=present  api=Up 10 minutes (healthy) | worker=Up 10 minutes | db=Up 16 seconds (healthy)
+00:01:53Z T+5:32  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=86.3%  orders_pending=present  api=Up 10 minutes (healthy) | worker=Up 10 minutes | db=Up 31 seconds (healthy)
+00:02:08Z T+5:47  alerts=OrdersBacklog:pending,OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=75.9%  orders_pending=present  containers={'api': 'Up 11 minutes (healthy)', 'worker': 'Up 11 minutes', 'db': 'Up 46 second
+00:02:23Z T+6:02  alerts=OrdersErrorRate:pending,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=69.1%  orders_pending=present  api=Up 11 minutes (healthy) | worker=Up 11 minutes | db=Up About a minute (healthy)
+00:02:37Z T+6:16  alerts=OrdersErrorRate:firing,OrdersSlow:pending  up={'worker': '1', 'api': '1'}  error_rate_5m=57.1%  orders_pending=present  api=Up 11 minutes (healthy) | worker=Up 11 minutes | db=Up About a minute (healthy)
+00:02:52Z T+6:31  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=51.6%  orders_pending=present  api=Up 11 minutes (healthy) | worker=Up 11 minutes | db=Up About a minute (healthy)
+00:03:07Z T+6:46  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=42.3%  orders_pending=present  api=Up 12 minutes (healthy) | worker=Up 12 minutes | db=Up About a minute (healthy)
+00:03:22Z T+7:01  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=34.2%  orders_pending=present  api=Up 12 minutes (healthy) | worker=Up 12 minutes | db=Up 2 minutes (healthy)
+00:03:37Z T+7:16  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=28.2%  orders_pending=present  api=Up 12 minutes (healthy) | worker=Up 12 minutes | db=Up 2 minutes (healthy)
+00:03:52Z T+7:31  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=24.7%  orders_pending=present  api=Up 12 minutes (healthy) | worker=Up 12 minutes | db=Up 2 minutes (healthy)
+00:04:06Z T+7:45  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=20.4%  orders_pending=present  api=Up 13 minutes (healthy) | worker=Up 13 minutes | db=Up 2 minutes (healthy)
+00:04:21Z T+8:00  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=16.8%  orders_pending=present  api=Up 13 minutes (healthy) | worker=Up 13 minutes | db=Up 2 minutes (healthy)
+00:04:36Z T+8:15  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=13.5%  orders_pending=present  api=Up 13 minutes (healthy) | worker=Up 13 minutes | db=Up 3 minutes (healthy)
+00:04:51Z T+8:30  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=10.8%  orders_pending=present  api=Up 13 minutes (healthy) | worker=Up 13 minutes | db=Up 3 minutes (healthy)
+00:05:05Z T+8:44  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=7.6%  orders_pending=present  api=Up 14 minutes (healthy) | worker=Up 14 minutes | db=Up 3 minutes (healthy)
+00:05:20Z T+8:59  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=6.5%  orders_pending=present  api=Up 14 minutes (healthy) | worker=Up 14 minutes | db=Up 3 minutes (healthy)
+00:05:35Z T+9:14  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=4.7%  orders_pending=present  api=Up 14 minutes (healthy) | worker=Up 14 minutes | db=Up 4 minutes (healthy)
+00:05:50Z T+9:29  alerts=OrdersErrorRate:firing,OrdersSlow:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=3.0%  orders_pending=present  api=Up 14 minutes (healthy) | worker=Up 14 minutes | db=Up 4 minutes (healthy)
+00:06:05Z T+9:44  alerts=OrdersErrorRate:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=1.4%  orders_pending=present  api=Up 15 minutes (healthy) | worker=Up 15 minutes | db=Up 4 minutes (healthy)
+00:06:20Z T+9:59  alerts=OrdersErrorRate:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 15 minutes (healthy) | worker=Up 15 minutes | db=Up 4 minutes (healthy)
+00:06:35Z T+10:14  alerts=OrdersErrorRate:firing  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 15 minutes (healthy) | worker=Up 15 minutes | db=Up 5 minutes (healthy)
+00:06:49Z T+10:28  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 15 minutes (healthy) | worker=Up 15 minutes | db=Up 5 minutes (healthy)
+00:07:05Z T+10:44  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 16 minutes (healthy) | worker=Up 16 minutes | db=Up 5 minutes (healthy)
+00:07:20Z T+10:59  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 16 minutes (healthy) | worker=Up 16 minutes | db=Up 5 minutes (healthy)
+00:07:34Z T+11:13  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 16 minutes (healthy) | worker=Up 16 minutes | db=Up 6 minutes (healthy)
+00:07:50Z T+11:29  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 16 minutes (healthy) | worker=Up 16 minutes | db=Up 6 minutes (healthy)
+00:08:05Z T+11:44  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 17 minutes (healthy) | worker=Up 17 minutes | db=Up 6 minutes (healthy)
+00:08:20Z T+11:59  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 17 minutes (healthy) | worker=Up 17 minutes | db=Up 6 minutes (healthy)
+00:08:35Z T+12:14  alerts=none  up={'worker': '1', 'api': '1'}  error_rate_5m=0.0%  orders_pending=present  api=Up 17 minutes (healthy) | worker=Up 17 minutes | db=Up 7 minutes (healthy)

@@ -2,9 +2,9 @@
 
 A small app made of several services that I run, monitor, break on purpose, and support like a production system.
 
-## Status (Nov 30, 2026)
+## Status (Dec 2, 2026)
 
-The path from a running app to a ServiceNow ticket works. Fault injection, postmortems and CI are not built yet.
+The path from a running app to a ServiceNow ticket works, and I've run one fault test by hand. Postmortems and CI are not built yet.
 
 | Piece | State |
 |---|---|
@@ -16,7 +16,7 @@ The path from a running app to a ServiceNow ticket works. Fault injection, postm
 | Shared token between Alertmanager and the bridge | Working |
 | Tests for the bridge and the log masking | 37 passing, run by hand |
 | [Runbooks](docs/runbooks/) | 1 so far (worker down) |
-| Fault injection scripts | Not built. I've stopped the worker by hand |
+| Fault injection | One test so far, by hand: [stopped the database for 5 minutes](devlog/2026-12-02-first-fault-injection.md). No scripts yet |
 | Postmortems | Not written |
 | CI | Not built |
 
@@ -28,6 +28,9 @@ The path from a running app to a ServiceNow ticket works. Fault injection, postm
 * I still don't know what ServiceNow sent back during those failures. The bridge now logs the status and type of an unreadable reply (only the title for a web page), but so far I've only tested that against fake replies.
 * The bridge gives ServiceNow 5 seconds. Once a create timed out after the ticket had already been made. The lookup before every create stopped a second one.
 * The bridge's ServiceNow user still has [more roles than its two jobs seem to need](devlog/evidence/2026-11-26-role-test.txt). Swapping `itil` for `sn_incident_write` took it from 47 to 28.
+* Nothing alerts on a database outage or on the API's `/health` check. In the first fault test only the failing orders were noticed, [6 minutes in](devlog/evidence/2026-12-02-database-stop.txt).
+* One outage opened two tickets (OrdersErrorRate and OrdersSlow), and neither mentions the database.
+* Failed order requests waited almost 5 seconds before failing. I haven't found out why.
 * Traffic between the containers is plain HTTP.
 
 ## How it fits together
@@ -55,8 +58,8 @@ My first project, [SupportOps Insight](https://github.com/darshanpushpan/Support
 
 ## Next
 
-* First fault injection, with my prediction written down before I run it
-* A postmortem for it
+* A postmortem for the database test
+* More fault tests, each with my prediction written down first
 * CI for the tests and the alert rules
 
 ## Devlog
