@@ -1,0 +1,32 @@
+Run on 2026-12-30 (UTC times). Only db and api were running, no load generator.
+Script: send 3 orders, stop db, send 3 orders, read API log, probe from inside the API container, start db.
+
+07:05:21Z baseline, database up
+  order 1: HTTP 201 in 0.05s
+  order 2: HTTP 201 in 0.02s
+  order 3: HTTP 201 in 0.01s
+07:05:21Z stopping database
+  order 1: HTTP 500 in 4.02s
+  order 2: HTTP 500 in 3.87s
+  order 3: HTTP 500 in 3.86s
+
+API log lines since the stop (errors only):
+    | Traceback (most recent call last):
+    |   File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 187, in __call__
+    |   File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 165, in __call__
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |     raise e.OperationalError(str(last_exc))
+    | psycopg.OperationalError: [Errno -2] Name or service not known
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 187, in __call__
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 165, in __call__
+    await self.app(scope, receive_or_disconnect, send_no_error)
+    raise e.OperationalError(str(last_exc))
+psycopg.OperationalError: [Errno -2] Name or service not known
+
+Inside the API container, database stopped:
+name lookup for db: gaierror: [Errno -2] Name or service not known in 3.85s
+psycopg.connect: OperationalError in 3.84s: [Errno -2] Name or service not known
+psycopg.connect(connect_timeout=2): OperationalError in 3.83s
+
+07:05:46Z starting database again
